@@ -26,6 +26,7 @@ from paramiko import (
 from colorama import init, Fore, Style
 
 REMOTE_DIR = ".zse/"
+RSYNC_PARTIAL_TRANSFER = 23  # rsync: some files/attrs were not transferred
 IGNORE_DIRS = [
     ".git",
     "__pycache__",
@@ -831,6 +832,22 @@ def _rsync_upload(args, local_dir, remote_dir):
     return subprocess.call(cmd)
 
 
+def _rsync_download_flags(args):
+    """rsync flags for pulling a fetch payload back to the local machine.
+
+    Course fetch scripts often symlink starter files (Makefiles, .c files, test
+    data) to absolute paths under the class account. Those targets don't exist
+    locally, so --copy-links replaces every symlink with the file or directory
+    it points at.
+    """
+    flags = ["-az", "--copy-links"]
+    if not args.force:
+        flags.append("--ignore-existing")
+    if args.verbose:
+        flags.append("-v")
+    return flags
+
+
 def _rsync_download(args, remote_dir, local_dir):
     """Sync remote_dir → local_dir via rsync. Returns the rsync exit code.
 
@@ -845,11 +862,7 @@ def _rsync_download(args, remote_dir, local_dir):
     user = server_info["username"]
     host = server_info["address"]
 
-    cmd = ["rsync", "-az"]
-    if not args.force:
-        cmd.append("--ignore-existing")
-    if args.verbose:
-        cmd.append("-v")
+    cmd = ["rsync", *_rsync_download_flags(args)]
     cmd.extend(["-e", _rsync_ssh_arg(server_info, auth_info)])
     cmd.extend([
         f"{user}@{host}:{remote_dir.rstrip('/')}/",
@@ -1080,7 +1093,16 @@ def run_and_download(sftp, remote_dir, ssh_client, args):
 
     os.makedirs(os.path.expanduser(local_dir), exist_ok=True)
     rc = _rsync_download(args, remote_dir, local_dir)
-    if rc != 0:
+    if rc == RSYNC_PARTIAL_TRANSFER:
+        # Usually a remote symlink with no readable target. Everything else
+        # was copied, so warn and carry on to clean up the remote workspace.
+        sys.stderr.write(
+            Fore.YELLOW
+            + "\nSome files could not be copied (e.g. links whose target is "
+            + "missing or unreadable on the server). See rsync output above.\n"
+            + Style.RESET_ALL
+        )
+    elif rc != 0:
         sys.stderr.write(
             Fore.RED + f"\nrsync failed (exit {rc}). Aborting.\n" + Style.RESET_ALL
         )

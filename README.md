@@ -30,7 +30,7 @@ Exit Status: <span style="color: lightgreen;">0</span>
 Install with [uv](https://docs.astral.sh/uv/) — drops `zse` into an isolated environment on your `PATH`:
 
 ```bash
-uv tool install git+https://github.com/0arm/zse.git
+uv tool install git+https://github.com/why7e/zse.git
 ```
 
 Verify it landed:
@@ -39,7 +39,13 @@ Verify it landed:
 zse --version
 ```
 
-Upgrade later with `uv tool upgrade zse`. Runtime deps are pinned in [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock).
+Upgrade later with `uv tool upgrade zse`. If you installed from the old `0arm/zse` URL, reinstall from the new repo once so future upgrades track it:
+
+```bash
+uv tool install --force git+https://github.com/why7e/zse.git
+```
+
+Runtime deps are pinned in [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock).
 
 ## Setup
 
@@ -139,6 +145,12 @@ zse 1511 explain bad_pun            # any other CSE command works too
 
 The explicit form is `zse run <args...>` — identical behaviour, only useful if your command starts with a word that clashes with a subcommand name.
 
+To re-run against files you've already synced, skip the upload with `zse nosync`. It reuses the remote workspace for your current directory, so it's handy for repeat runs or commands that don't need your local files:
+
+```bash
+zse nosync 6991 autotest lab08
+```
+
 Uploads automatically skip compiled binaries and common generated output,
 including Rust's `target/`, `build/`, `dist/`, `node_modules/`, object files,
 libraries, and bytecode. Patterns in per-directory `.gitignore` files are also
@@ -155,6 +167,8 @@ zse 6991 fetch lab 00 --to ./labs/lab00  # → custom dir
 zse fetch 6991 fetch lab 00              # explicit form
 ```
 
+Symlinks in the fetched files are replaced with copies of the files they point to. Course fetch scripts often link starter Makefiles and `.c` files to the class account, and those links would be broken on your machine. Existing local files are never overwritten unless you pass `--force`.
+
 ### Interactive shell
 
 `zse shell` syncs your cwd and drops you into an `ssh -t` session inside the temp dir. Use it when your program needs ongoing interaction — debugging an interactive game, stepping through input prompts, poking around with a REPL:
@@ -164,6 +178,19 @@ zse shell          # bare shell in the synced temp dir
 zse shell ./game   # run ./game, then drop to shell on exit
 zse shell python3  # launch python, then drop to shell on exit
 ```
+
+### Course-code shortcuts
+
+`zse shortcuts` prints shell aliases so a bare course code runs through `zse`. With them loaded, `6991 autotest lab08` runs `zse 6991 autotest lab08`:
+
+```bash
+zse shortcuts               # print aliases for common UNSW course codes
+zse shortcuts 6991 1521     # only the codes you pass
+eval "$(zse shortcuts)"     # load them into the current shell
+zse shortcuts --install     # add them to your shell rc file
+```
+
+`--install` writes a marked block to your rc file (pick a different file with `--rc`), and running it again replaces that block instead of adding another copy.
 
 ### Housekeeping
 
@@ -180,10 +207,16 @@ Run `zse <command> --help` for the full flag list.
 Clone the repo and sync the locked dev environment with uv:
 
 ```bash
-git clone https://github.com/0arm/zse.git
+git clone https://github.com/why7e/zse.git
 cd zse
 uv sync
 uv run zse --version
+```
+
+Run the tests the same way CI does:
+
+```bash
+uv run python -m unittest discover -s tests -v
 ```
 
 `uv sync` installs the exact versions recorded in `uv.lock`. Run `uv lock --upgrade` to refresh pins after editing `pyproject.toml`.

@@ -70,6 +70,43 @@ class SyncExcludeTests(unittest.TestCase):
             self.assertFalse((destination / "ignored-by-project").exists())
             self.assertFalse((destination / "target").exists())
 
+    @unittest.skipUnless(shutil.which("rsync"), "rsync is not installed")
+    def test_download_flags_replace_symlinks_with_their_targets(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            class_account = root / "class"
+            payload = root / "payload"
+            destination = root / "destination"
+            (class_account / "provided").mkdir(parents=True)
+            payload.mkdir()
+            destination.mkdir()
+            (class_account / "Makefile").write_text("all:\n\tcc main.c\n")
+            (class_account / "provided" / "main.c").write_text(
+                "int main(void) { return 0; }\n"
+            )
+            # Absolute links, like the ones a course fetch script creates.
+            (payload / "Makefile").symlink_to(class_account / "Makefile")
+            (payload / "provided").symlink_to(class_account / "provided")
+
+            subprocess.run(
+                [
+                    "rsync",
+                    *main._rsync_download_flags(
+                        SimpleNamespace(force=False, verbose=False)
+                    ),
+                    f"{payload}/",
+                    f"{destination}/",
+                ],
+                check=True,
+            )
+
+            makefile = destination / "Makefile"
+            provided = destination / "provided"
+            self.assertFalse(makefile.is_symlink())
+            self.assertEqual("all:\n\tcc main.c\n", makefile.read_text())
+            self.assertFalse(provided.is_symlink())
+            self.assertTrue((provided / "main.c").is_file())
+
     def test_legacy_ignore_helper_keeps_defaults_with_custom_rules(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             project = Path(temporary_dir)
